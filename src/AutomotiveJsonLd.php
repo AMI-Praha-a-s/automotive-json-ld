@@ -65,7 +65,10 @@ class AutomotiveJsonLd {
         }
 
         $carObj->mileageFromOdometer($this->car['kilometers']);
-        $carObj->dateVehicleFirstRegistered("{$this->car['year']}-" . sprintf("%02d", $this->car['month']) . "-01");
+        $firstRegistered = $this->formatRegistrationDate($this->car['year'] ?? null, $this->car['month'] ?? null);
+        if ($firstRegistered !== null) {
+            $carObj->dateVehicleFirstRegistered($firstRegistered);
+        }
 
         if (!empty($this->car['vin'])) {
             $carObj->vehicleIdentificationNumber($this->car['vin']);
@@ -396,20 +399,51 @@ class AutomotiveJsonLd {
 
     private function evaluateExpression($params)
     {
-        // Handle date formatting based on config structure
-        $result = '';
+        // Only the date parts are supported: the keys (year, month, day) say which parts
+        // to output; the expression strings in the config are not evaluated.
+        $parts = [];
         foreach ($params as $param) {
             foreach ($param as $key => $expression) {
-                if ($key === 'year') {
-                    $result .= $this->car['year'] . '-';
-                } elseif ($key === 'month') {
-                    $result .= sprintf("%02d", $this->car['month']);
-                } elseif ($key === 'day') {
-                    $result .= '-01';
-                }
+                $parts[$key] = true;
             }
         }
-        return $result;
+
+        if (!isset($parts['year'])) {
+            return null;
+        }
+
+        return $this->formatRegistrationDate(
+            $this->car['year'] ?? null,
+            $this->car['month'] ?? null,
+            isset($parts['month']),
+            isset($parts['day'])
+        );
+    }
+
+    /**
+     * Format a date of first registration as ISO 8601: "YYYY-MM-01" when the month is
+     * a real month (1-12), otherwise only "YYYY". New cars have no registration month
+     * (month = 0) and "YYYY-00-01" is not a valid date.
+     *
+     * Returns null when the year is missing, so the property is left out.
+     */
+    private function formatRegistrationDate($year, $month, bool $withMonth = true, bool $withDay = true): ?string
+    {
+        if (!is_numeric($year) || (int) $year < 1) {
+            return null;
+        }
+
+        $date = (string) (int) $year;
+
+        if ($withMonth && is_numeric($month) && (int) $month >= 1 && (int) $month <= 12) {
+            $date .= sprintf('-%02d', (int) $month);
+
+            if ($withDay) {
+                $date .= '-01';
+            }
+        }
+
+        return $date;
     }
 
     private function callFunction($config)
@@ -1263,12 +1297,9 @@ class AutomotiveJsonLd {
             if (!empty($carData['year'])) {
                 $car->vehicleModelDate((string)$carData['year']);
 
-                // Also keep dateVehicleFirstRegistered if month is available
-                if (!empty($carData['month'])) {
-                    $yearMonth = $carData['year'] . '-' . sprintf("%02d", $carData['month']) . '-01';
-                    $car->dateVehicleFirstRegistered($yearMonth);
-                } else {
-                    $car->dateVehicleFirstRegistered((string)$carData['year']);
+                $firstRegistered = $this->formatRegistrationDate($carData['year'], $carData['month'] ?? null);
+                if ($firstRegistered !== null) {
+                    $car->dateVehicleFirstRegistered($firstRegistered);
                 }
             }
 
