@@ -56,8 +56,8 @@ php artisan vendor:publish --tag="automotive-json-ld-views"
 
 ## Dependencies
 
-- PHP 7.4+ or 8.1-8.4
-- Laravel 10.0+, 11.0+, or 12.0+
+- PHP 8.2+ (tested up to 8.6)
+- Laravel 10, 11, 12 or 13 (`illuminate/contracts` constraint in composer.json)
 - spatie/schema-org: ^3.23 (for Schema.org object creation)
 
 ## Configuration Structure
