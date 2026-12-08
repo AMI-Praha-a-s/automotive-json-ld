@@ -68,3 +68,17 @@ The configuration uses a hierarchical approach where each element:
 3. Supports nested object references and complex data transformations
 
 When modifying the configuration, ensure all referenced objects exist and maintain proper dependency order for object references.
+
+Site-level keys (optional; the code falls back to the same defaults when a key is missing):
+- `car_types`: car sections, pagetype => `name`, `slug` (first URL segment), optional `aliases` and
+  `list_route` (default `{pagetype}.list`). Drives the breadcrumbs (section detection, names, list URLs);
+  the first section is the fallback.
+- `item_conditions`: `car_state_id` => schema.org itemCondition URL, used on detail and list pages.
+- `page_type.car_list.generate_conditions.url_segments`: first URL segments where the car list
+  ItemList is generated; add every car section's slug.
+
+The app's published config replaces each top-level key as a whole (`mergeConfigFrom`), so a site
+that sets `car_types` must list all its sections, not only the new one.
+
+Backward compatibility matters: sites on `0.0.*` (e.g. Citroën CZ) pick up new versions through
+their scheduled composer update, so a change must not alter the output for an unchanged config.

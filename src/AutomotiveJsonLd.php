@@ -7,6 +7,26 @@ use Exception;
 use Illuminate\Http\Request;
 
 class AutomotiveJsonLd {
+    /**
+     * Car sections used when the configuration has no 'car_types' (see config/automotive-json-ld.php).
+     */
+    private const DEFAULT_CAR_TYPES = [
+        'stockcars' => ['name' => 'Nové vozy', 'slug' => 'nove-vozy', 'aliases' => ['skladove-vozy']],
+        'certifiedcars' => ['name' => 'Certifikované vozy', 'slug' => 'certifikovane-vozy'],
+        'usedcars' => ['name' => 'Ojeté vozy', 'slug' => 'ojete-vozy'],
+    ];
+
+    /**
+     * itemCondition per car_state_id used when the configuration has no 'item_conditions'.
+     * DemoCondition is not a schema.org value; it stays the default so that existing sites
+     * keep their output, new sites should map 2 to UsedCondition.
+     */
+    private const DEFAULT_ITEM_CONDITIONS = [
+        1 => 'https://schema.org/UsedCondition',
+        2 => 'https://schema.org/DemoCondition',
+        3 => 'https://schema.org/NewCondition',
+    ];
+
     public array $car;
     public array $configuration;
 
@@ -554,16 +574,13 @@ class AutomotiveJsonLd {
 
     private function getCarStageCondition($carStateId, $params)
     {
-        switch ($carStateId) {
-            case '1':
-                return 'https://schema.org/UsedCondition';
-            case '2':
-                return 'https://schema.org/DemoCondition';
-            case '3':
-                return 'https://schema.org/NewCondition';
-            default:
-                return null;
+        if (!is_numeric($carStateId)) {
+            return null;
         }
+
+        $conditions = $this->configuration['item_conditions'] ?? self::DEFAULT_ITEM_CONDITIONS;
+
+        return $conditions[(int) $carStateId] ?? null;
     }
 
     private function getCarProgramWarranty($programName, $params)
@@ -836,7 +853,7 @@ class AutomotiveJsonLd {
 
         // Detect page type and build breadcrumb structure
         $isHomePage = empty($segment1) || $segment1 === '' || $currentUrl === $this->makeUrl('/');
-        $isCarTypePage = in_array($segment1, ['nove-vozy', 'certifikovane-vozy', 'ojete-vozy', 'skladove-vozy']);
+        $isCarTypePage = $this->getPagetypeFromUrlSegment($segment1) !== null;
         $isListPage = str_contains($routeName, 'list') || str_contains($currentUrl, 'vysledky-hledani');
         $isDetailPage = str_contains($routeName, 'detail') || (!empty($this->car) && isset($this->car['url_detail']));
         $isOtherPage = !$isHomePage && !$isCarTypePage && !$isListPage && !$isDetailPage;
@@ -869,35 +886,50 @@ class AutomotiveJsonLd {
         return $breadcrumbData;
     }
 
+    /**
+     * Car sections of the site: pagetype => ['name' => ..., 'slug' => ..., 'aliases' => [...], 'list_route' => ...]
+     */
+    private function getCarTypes(): array
+    {
+        $carTypes = $this->configuration['car_types'] ?? null;
+
+        return is_array($carTypes) && !empty($carTypes) ? $carTypes : self::DEFAULT_CAR_TYPES;
+    }
+
+    /**
+     * Pagetype of the car section whose slug (or alias) is the first URL segment, null for other pages
+     */
+    private function getPagetypeFromUrlSegment($segment1): ?string
+    {
+        if (!is_string($segment1) || $segment1 === '') {
+            return null;
+        }
+
+        foreach ($this->getCarTypes() as $pagetype => $carType) {
+            if ($segment1 === ($carType['slug'] ?? null) || in_array($segment1, $carType['aliases'] ?? [], true)) {
+                return $pagetype;
+            }
+        }
+
+        return null;
+    }
+
     private function getCarTypeInfo($pagetype, $segment1)
     {
-        // Map pagetype or URL segment to car type info
-        $carTypes = [
-            'stockcars' => ['name' => 'Nové vozy', 'slug' => 'nove-vozy'],
-            'certifiedcars' => ['name' => 'Certifikované vozy', 'slug' => 'certifikovane-vozy'],
-            'usedcars' => ['name' => 'Ojeté vozy', 'slug' => 'ojete-vozy']
-        ];
+        $carTypes = $this->getCarTypes();
 
-        // Try pagetype first
-        if (!empty($pagetype) && isset($carTypes[$pagetype])) {
-            $info = $carTypes[$pagetype];
-        } else {
-            // Fallback to URL segment
-            $urlToPagetype = [
-                'nove-vozy' => 'stockcars',
-                'skladove-vozy' => 'stockcars',
-                'certifikovane-vozy' => 'certifiedcars',
-                'ojete-vozy' => 'usedcars'
-            ];
-
-            $pagetypeFromUrl = $urlToPagetype[$segment1] ?? 'stockcars';
-            $info = $carTypes[$pagetypeFromUrl];
+        // Try pagetype first, then the URL segment, then the first car section
+        if (empty($pagetype) || !isset($carTypes[$pagetype])) {
+            $pagetype = $this->getPagetypeFromUrlSegment($segment1) ?? array_key_first($carTypes);
         }
+
+        $info = $carTypes[$pagetype];
 
         return [
             'name' => $info['name'],
             'slug' => $info['slug'],
-            'url' => $this->makeUrl('/' . $info['slug'])
+            'url' => $this->makeUrl('/' . $info['slug']),
+            'pagetype' => $pagetype,
         ];
     }
 
@@ -919,7 +951,7 @@ class AutomotiveJsonLd {
         // Base search results item
         $breadcrumbData['search_results'] = [
             'name' => $carTypeInfo['name'] . ' - Výsledky hledání',
-            'url' => $this->buildListUrl($this->getPagetypeFromCarType($carTypeInfo['slug']), [])
+            'url' => $this->buildListUrl($carTypeInfo['pagetype'], [])
         ];
 
         // Extract filter hierarchy from query parameters or route parameters for detail pages
@@ -943,7 +975,7 @@ class AutomotiveJsonLd {
             if ($manufacturerName) {
                 $breadcrumbData['manufacturer'] = [
                     'name' => $carTypeInfo['name'] . ' - Výsledky hledání - ' . $manufacturerName,
-                    'url' => $this->buildListUrl($this->getPagetypeFromCarType($carTypeInfo['slug']), [
+                    'url' => $this->buildListUrl($carTypeInfo['pagetype'], [
                         'manufacturer' => [$manufacturerFilter]
                     ])
                 ];
@@ -953,7 +985,7 @@ class AutomotiveJsonLd {
                     if ($modelName) {
                         $breadcrumbData['model'] = [
                             'name' => $carTypeInfo['name'] . ' - Výsledky hledání - ' . $manufacturerName . ' - ' . $modelName,
-                            'url' => $this->buildListUrl($this->getPagetypeFromCarType($carTypeInfo['slug']), [
+                            'url' => $this->buildListUrl($carTypeInfo['pagetype'], [
                                 'manufacturer' => [$manufacturerFilter],
                                 'model' => [$modelFilter]
                             ])
@@ -964,7 +996,7 @@ class AutomotiveJsonLd {
                             if ($bodyName) {
                                 $breadcrumbData['body'] = [
                                     'name' => $carTypeInfo['name'] . ' - Výsledky hledání - ' . $manufacturerName . ' - ' . $modelName . ' - ' . $bodyName,
-                                    'url' => $this->buildListUrl($this->getPagetypeFromCarType($carTypeInfo['slug']), [
+                                    'url' => $this->buildListUrl($carTypeInfo['pagetype'], [
                                         'manufacturer' => [$manufacturerFilter],
                                         'model' => [$modelFilter],
                                         'body' => [$bodyFilter]
@@ -1070,27 +1102,16 @@ class AutomotiveJsonLd {
         return ucfirst(str_replace('-', ' ', $sanitized));
     }
 
-    private function getPagetypeFromCarType($carTypeSlug)
+    private function buildListUrl($pagetype, $params = [])
     {
-        $slugToPagetype = [
-            'nove-vozy' => 'stockcars',
-            'certifikovane-vozy' => 'certifiedcars',
-            'ojete-vozy' => 'usedcars'
-        ];
+        $carTypes = $this->getCarTypes();
 
-        return $slugToPagetype[$carTypeSlug] ?? 'stockcars';
-    }
+        if (!isset($carTypes[$pagetype])) {
+            $pagetype = array_key_first($carTypes);
+        }
 
-    private function buildListUrl($routePrefix, $params = [])
-    {
-        // Map route prefix to actual route name
-        $routeMap = [
-            'stockcars' => 'stockcars.list',
-            'certifiedcars' => 'certifiedcars.list',
-            'usedcars' => 'usedcars.list'
-        ];
-
-        $routeName = $routeMap[$routePrefix] ?? 'stockcars.list';
+        // Search results route of the car section ({pagetype}.list unless configured)
+        $routeName = $carTypes[$pagetype]['list_route'] ?? $pagetype . '.list';
 
         // Check if route exists
         if (app('router')->has($routeName)) {
@@ -1098,13 +1119,7 @@ class AutomotiveJsonLd {
         }
 
         // Fallback to URL construction
-        $urlMap = [
-            'stockcars' => '/nove-vozy/vysledky-hledani',
-            'certifiedcars' => '/certifikovane-vozy/vysledky-hledani',
-            'usedcars' => '/ojete-vozy/vysledky-hledani'
-        ];
-
-        $baseUrl = $urlMap[$routePrefix] ?? '/nove-vozy/vysledky-hledani';
+        $baseUrl = '/' . $carTypes[$pagetype]['slug'] . '/vysledky-hledani';
 
         if (!empty($params)) {
             $queryString = http_build_query($params);

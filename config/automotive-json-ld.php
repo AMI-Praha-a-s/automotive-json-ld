@@ -2,6 +2,31 @@
 
 // config for AmiPraha/AutomotiveJsonLd
 return [
+    /*
+     * Car sections of the site, used by the breadcrumbs.
+     * Key = pagetype, the route name prefix of the section ({pagetype}.list is its search results route).
+     * 'name' = breadcrumb name, 'slug' = first URL segment of the section,
+     * optional 'aliases' = other first URL segments of the same section,
+     * optional 'list_route' = search results route name when it is not {pagetype}.list.
+     * The first section is the fallback for pages that match none.
+     */
+    'car_types' => [
+        'stockcars' => ['name' => 'Nové vozy', 'slug' => 'nove-vozy', 'aliases' => ['skladove-vozy']],
+        'certifiedcars' => ['name' => 'Certifikované vozy', 'slug' => 'certifikovane-vozy'],
+        'usedcars' => ['name' => 'Ojeté vozy', 'slug' => 'ojete-vozy'],
+    ],
+
+    /*
+     * schema.org itemCondition per car_state_id (1 = used, 2 = demo, 3 = new).
+     * schema.org has no condition for demo cars: DemoCondition is kept here only so that
+     * existing sites keep their output, new sites should map 2 to UsedCondition.
+     */
+    'item_conditions' => [
+        1 => 'https://schema.org/UsedCondition',
+        2 => 'https://schema.org/DemoCondition',
+        3 => 'https://schema.org/NewCondition',
+    ],
+
     'breadcrumb' => [
         'items' => [
             // Home/root item - always present
